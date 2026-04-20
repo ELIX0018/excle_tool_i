@@ -557,8 +557,14 @@ class DataConverterGUI:
             if input_file.endswith('.csv'):
                 df = pd.read_csv(input_file, header=None)
                 all_extracted_data = self._process_dataframe_with_special_logic(df)
+            elif input_file.endswith('.xls'):
+                all_extracted_data = self._process_excel_with_pandas(input_file, file_type='xls')
             else:
-                all_extracted_data = self._process_excel_with_openpyxl(input_file)
+                try:
+                    all_extracted_data = self._process_excel_with_openpyxl(input_file)
+                except Exception as openpyxl_error:
+                    self.log(f"openpyxl读取失败，尝试使用pandas方式: {openpyxl_error}")
+                    all_extracted_data = self._process_excel_with_pandas(input_file, file_type='xlsx')
             
             if not all_extracted_data:
                 raise Exception("未提取到有效数据")
@@ -831,6 +837,134 @@ class DataConverterGUI:
             self.log(f"共处理 {special_rows_processed} 组特殊两行格式数据")
         
         return extracted_data
+    
+    def _process_excel_with_pandas(self, input_file, file_type='xls'):
+        """
+        使用pandas处理Excel文件（用于.xls格式或openpyxl失败时的备用方案）
+        支持：
+        1. 处理多个sheet
+        2. 特殊的两行合并逻辑
+        不支持：
+        1. 隐藏行检测（xlrd/pandas无法检测隐藏行）
+        """
+        pd = lazy_import_pandas()
+        
+        self.log(f"使用pandas读取Excel文件 ({file_type}格式): {input_file}")
+        self.log(f"警告: {file_type.upper()} 格式使用pandas处理，无法检测隐藏行，所有行都将被处理")
+        
+        try:
+            xl_file = pd.ExcelFile(input_file)
+            sheet_names = xl_file.sheet_names
+            total_sheets = len(sheet_names)
+            
+            self.log(f"发现 {total_sheets} 个工作表")
+            
+            all_extracted_data = []
+            
+            for sheet_idx, sheet_name in enumerate(sheet_names):
+                self.log(f"处理工作表 {sheet_idx + 1}/{total_sheets}: {sheet_name}")
+                
+                df = pd.read_excel(xl_file, sheet_name=sheet_name, header=None)
+                
+                dh_col_index = None
+                build_date_col_index = None
+                
+                rows_to_check = min(3, len(df))
+                for col in df.columns:
+                    for row_idx in range(rows_to_check):
+                        cell_value = df.iloc[row_idx, col]
+                        if pd.isna(cell_value):
+                            continue
+                        
+                        cell_str = str(cell_value).strip()
+                        
+                        if cell_str.startswith('DH') and len(cell_str) > 12:
+                            dh_col_index = col
+                            self.log(f"在工作表 '{sheet_name}' 中找到DH列: 列索引 {col}, 第 {row_idx + 1} 行, 值: {cell_str}")
+                        
+                        if cell_str.startswith('Build Date-'):
+                            build_date_col_index = col
+                            self.log(f"在工作表 '{sheet_name}' 中找到Build Date-列: 列索引 {col}, 第 {row_idx + 1} 行, 值: {cell_str}")
+                
+                if dh_col_index is None:
+                    self.log(f"警告: 在工作表 '{sheet_name}' 中未找到以'DH'开头且长度大于12的列，跳过此工作表")
+                    continue
+                if build_date_col_index is None:
+                    self.log(f"警告: 在工作表 '{sheet_name}' 中未找到以'Build Date-'开头的列，跳过此工作表")
+                    continue
+                
+                self.log(f"工作表 '{sheet_name}' 提取数据列: DH列={dh_col_index}, Build Date-列={build_date_col_index}")
+                
+                sheet_data = []
+                special_rows_processed = 0
+                
+                row_idx = 0
+                while row_idx < len(df):
+                    current_row = df.iloc[row_idx]
+                    current_dh_value = current_row[dh_col_index]
+                    current_build_date_value = current_row[build_date_col_index]
+                    
+                    current_dh_str = str(current_dh_value).strip() if not pd.isna(current_dh_value) else ''
+                    current_build_date_str = str(current_build_date_value).strip() if not pd.isna(current_build_date_value) else ''
+                    
+                    has_dh = current_dh_str.startswith('DH') and len(current_dh_str) > 12
+                    has_build_date = current_build_date_str.startswith('Build Date-')
+                    
+                    if has_dh and not has_build_date:
+                        if row_idx + 1 < len(df):
+                            next_row = df.iloc[row_idx + 1]
+                            next_build_date_value = next_row[build_date_col_index]
+                            next_build_date_str = str(next_build_date_value).strip() if not pd.isna(next_build_date_value) else ''
+                            
+                            if next_build_date_str.startswith('Build Date-'):
+                                self.log(f"发现特殊格式: 第 {row_idx + 1} 行DH='{current_dh_str}', 第 {row_idx + 2} 行Build Date='{next_build_date_str}'，合并为一组")
+                                sheet_data.append({
+                                    '主码号': current_dh_str,
+                                    '子码号': next_build_date_str
+                                })
+                                special_rows_processed += 1
+                                row_idx += 2
+                                continue
+                    
+                    elif has_build_date and not has_dh:
+                        if row_idx + 1 < len(df):
+                            next_row = df.iloc[row_idx + 1]
+                            next_dh_value = next_row[dh_col_index]
+                            next_dh_str = str(next_dh_value).strip() if not pd.isna(next_dh_value) else ''
+                            
+                            if next_dh_str.startswith('DH') and len(next_dh_str) > 12:
+                                self.log(f"发现特殊格式(顺序相反): 第 {row_idx + 1} 行Build Date='{current_build_date_str}', 第 {row_idx + 2} 行DH='{next_dh_str}'，调整顺序后合并为一组")
+                                sheet_data.append({
+                                    '主码号': next_dh_str,
+                                    '子码号': current_build_date_str
+                                })
+                                special_rows_processed += 1
+                                row_idx += 2
+                                continue
+                    
+                    if pd.isna(current_dh_value) and pd.isna(current_build_date_value):
+                        row_idx += 1
+                        continue
+                    
+                    if has_dh or has_build_date:
+                        sheet_data.append({
+                            '主码号': current_dh_str,
+                            '子码号': current_build_date_str
+                        })
+                    
+                    row_idx += 1
+                
+                all_extracted_data.extend(sheet_data)
+                
+                if special_rows_processed > 0:
+                    self.log(f"工作表 '{sheet_name}' 处理 {special_rows_processed} 组特殊两行格式数据")
+                self.log(f"工作表 '{sheet_name}' 共提取 {len(sheet_data)} 行数据")
+            
+            return all_extracted_data
+            
+        except Exception as e:
+            self.log_error(f"使用pandas读取Excel文件失败: {e}")
+            raise
 
     def convert_data(self):
         temp_file_path = None
