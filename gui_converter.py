@@ -619,9 +619,19 @@ class DataConverterGUI:
             dh_col_index = None
             build_date_col_index = None
             
-            rows_to_check = min(3, ws.max_row)
+            visible_rows_to_check = []
+            for row_idx in range(1, ws.max_row + 1):
+                row_dim = ws.row_dimensions.get(row_idx)
+                if row_dim and row_dim.hidden:
+                    continue
+                visible_rows_to_check.append(row_idx)
+                if len(visible_rows_to_check) >= 50:
+                    break
+            
+            self.log(f"在工作表 '{sheet_name}' 中检查前 {len(visible_rows_to_check)} 个可见行以定位DH列和Build Date-列")
+            
             for col in range(1, ws.max_column + 1):
-                for row_idx in range(1, rows_to_check + 1):
+                for row_idx in visible_rows_to_check:
                     cell = ws.cell(row=row_idx, column=col)
                     cell_value = cell.value
                     
@@ -637,6 +647,11 @@ class DataConverterGUI:
                     if cell_str.startswith('Build Date-'):
                         build_date_col_index = col
                         self.log(f"在工作表 '{sheet_name}' 中找到Build Date-列: 列索引 {col}, 第 {row_idx} 行, 值: {cell_str}")
+                    
+                    if dh_col_index is not None and build_date_col_index is not None:
+                        break
+                if dh_col_index is not None and build_date_col_index is not None:
+                    break
             
             if dh_col_index is None:
                 self.log(f"警告: 在工作表 '{sheet_name}' 中未找到以'DH'开头且长度大于12的列，跳过此工作表")
@@ -750,7 +765,9 @@ class DataConverterGUI:
         dh_col_index = None
         build_date_col_index = None
         
-        rows_to_check = min(3, len(df))
+        rows_to_check = min(50, len(df))
+        self.log(f"检查前 {rows_to_check} 行以定位DH列和Build Date-列")
+        
         for col in df.columns:
             for row_idx in range(rows_to_check):
                 cell_value = df.iloc[row_idx, col]
@@ -766,6 +783,11 @@ class DataConverterGUI:
                 if cell_str.startswith('Build Date-'):
                     build_date_col_index = col
                     self.log(f"找到Build Date-列: 列索引 {col}, 第 {row_idx + 1} 行, 值: {cell_str}")
+                
+                if dh_col_index is not None and build_date_col_index is not None:
+                    break
+            if dh_col_index is not None and build_date_col_index is not None:
+                break
         
         if dh_col_index is None:
             raise Exception("未找到以'DH'开头且长度大于12的列")
@@ -869,7 +891,9 @@ class DataConverterGUI:
                 dh_col_index = None
                 build_date_col_index = None
                 
-                rows_to_check = min(3, len(df))
+                rows_to_check = min(50, len(df))
+                self.log(f"在工作表 '{sheet_name}' 中检查前 {rows_to_check} 行以定位DH列和Build Date-列")
+                
                 for col in df.columns:
                     for row_idx in range(rows_to_check):
                         cell_value = df.iloc[row_idx, col]
@@ -885,6 +909,11 @@ class DataConverterGUI:
                         if cell_str.startswith('Build Date-'):
                             build_date_col_index = col
                             self.log(f"在工作表 '{sheet_name}' 中找到Build Date-列: 列索引 {col}, 第 {row_idx + 1} 行, 值: {cell_str}")
+                        
+                        if dh_col_index is not None and build_date_col_index is not None:
+                            break
+                    if dh_col_index is not None and build_date_col_index is not None:
+                        break
                 
                 if dh_col_index is None:
                     self.log(f"警告: 在工作表 '{sheet_name}' 中未找到以'DH'开头且长度大于12的列，跳过此工作表")
