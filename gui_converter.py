@@ -619,19 +619,11 @@ class DataConverterGUI:
             dh_col_index = None
             build_date_col_index = None
             
-            visible_rows_to_check = []
-            for row_idx in range(1, ws.max_row + 1):
-                row_dim = ws.row_dimensions.get(row_idx)
-                if row_dim and row_dim.hidden:
-                    continue
-                visible_rows_to_check.append(row_idx)
-                if len(visible_rows_to_check) >= 50:
-                    break
-            
-            self.log(f"在工作表 '{sheet_name}' 中检查前 {len(visible_rows_to_check)} 个可见行以定位DH列和Build Date-列")
+            rows_to_check = min(10, ws.max_row)
+            self.log(f"在工作表 '{sheet_name}' 中检查前 {rows_to_check} 行以定位DH列和Build Date-列")
             
             for col in range(1, ws.max_column + 1):
-                for row_idx in visible_rows_to_check:
+                for row_idx in range(1, rows_to_check + 1):
                     cell = ws.cell(row=row_idx, column=col)
                     cell_value = cell.value
                     
@@ -653,12 +645,10 @@ class DataConverterGUI:
                 if dh_col_index is not None and build_date_col_index is not None:
                     break
             
-            if dh_col_index is None:
-                self.log(f"警告: 在工作表 '{sheet_name}' 中未找到以'DH'开头且长度大于12的列，跳过此工作表")
-                continue
-            if build_date_col_index is None:
-                self.log(f"警告: 在工作表 '{sheet_name}' 中未找到以'Build Date-'开头的列，跳过此工作表")
-                continue
+            if dh_col_index is None or build_date_col_index is None:
+                error_msg = "未检测到合法数据，请检查是否存在隐藏行或数据不正确"
+                self.log_error(error_msg)
+                raise Exception(error_msg)
             
             self.log(f"工作表 '{sheet_name}' 提取数据列: DH列={dh_col_index}, Build Date-列={build_date_col_index}")
             
@@ -765,7 +755,7 @@ class DataConverterGUI:
         dh_col_index = None
         build_date_col_index = None
         
-        rows_to_check = min(50, len(df))
+        rows_to_check = min(10, len(df))
         self.log(f"检查前 {rows_to_check} 行以定位DH列和Build Date-列")
         
         for col in df.columns:
@@ -789,10 +779,10 @@ class DataConverterGUI:
             if dh_col_index is not None and build_date_col_index is not None:
                 break
         
-        if dh_col_index is None:
-            raise Exception("未找到以'DH'开头且长度大于12的列")
-        if build_date_col_index is None:
-            raise Exception("未找到以'Build Date-'开头的列")
+        if dh_col_index is None or build_date_col_index is None:
+            error_msg = "未检测到合法数据，请检查是否存在隐藏行或数据不正确"
+            self.log_error(error_msg)
+            raise Exception(error_msg)
         
         self.log(f"提取数据列: DH列={dh_col_index}, Build Date-列={build_date_col_index}")
         
@@ -891,7 +881,7 @@ class DataConverterGUI:
                 dh_col_index = None
                 build_date_col_index = None
                 
-                rows_to_check = min(50, len(df))
+                rows_to_check = min(10, len(df))
                 self.log(f"在工作表 '{sheet_name}' 中检查前 {rows_to_check} 行以定位DH列和Build Date-列")
                 
                 for col in df.columns:
@@ -915,12 +905,10 @@ class DataConverterGUI:
                     if dh_col_index is not None and build_date_col_index is not None:
                         break
                 
-                if dh_col_index is None:
-                    self.log(f"警告: 在工作表 '{sheet_name}' 中未找到以'DH'开头且长度大于12的列，跳过此工作表")
-                    continue
-                if build_date_col_index is None:
-                    self.log(f"警告: 在工作表 '{sheet_name}' 中未找到以'Build Date-'开头的列，跳过此工作表")
-                    continue
+                if dh_col_index is None or build_date_col_index is None:
+                    error_msg = "未检测到合法数据，请检查是否存在隐藏行或数据不正确"
+                    self.log_error(error_msg)
+                    raise Exception(error_msg)
                 
                 self.log(f"工作表 '{sheet_name}' 提取数据列: DH列={dh_col_index}, Build Date-列={build_date_col_index}")
                 
