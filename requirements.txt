@@ -1,0 +1,7 @@
+# Required packages for the data converter
+# Install with: pip install -r requirements.txt
+
+pandas
+openpyxl
+xlrd>=2.0.1
+pyinstaller
